@@ -130,7 +130,7 @@ window.google = { script: { get run() {
 // La clave va detrás de # para que no llegue al servidor que aloja la página.
 window.addEventListener('hashchange', function () { location.reload(); });
 // Si se ha publicado una versión nueva, la página abierta se recarga sola.
-var VERSION = '5f0d19aeac';
+var VERSION = '99f436b365';
 function revisarVersion() {
   if (document.hidden || document.querySelector('dialog[open]')) return;
   var foco = document.activeElement;
@@ -361,8 +361,10 @@ function tarjetaExtra(t) {
 
 function formularioExtra(persona) {
   var f = el('form', 'anadir'), texto = el('input');
-  texto.placeholder = 'Nueva tarea extra de esta semana';
-  texto.setAttribute('aria-label', 'Nueva tarea extra');
+  // Lo que añade el equipo pasa a sus semanales; lo que añade Rubén es una extra de esta semana.
+  var queEs = datos.yo.admin ? 'Nueva tarea extra de esta semana' : 'Nueva tarea semanal';
+  texto.placeholder = queEs;
+  texto.setAttribute('aria-label', queEs);
   texto.maxLength = 200;
   texto.required = true;
   f.appendChild(texto);
@@ -400,9 +402,9 @@ function pintarSecciones(lista, tareas, persona) {
 }
 
 function pintarExtras(lista, tareas, persona) {
-  lista.appendChild(el('h2', '', 'Tareas extra'));
-  tareas.filter(function (t) { return t.frecuencia === 'extra' && semanaExtra(t) === lunes(datos.hoy); })
-    .forEach(function (t) { lista.appendChild(tarjetaExtra(t)); });
+  var extras = tareas.filter(function (t) { return t.frecuencia === 'extra' && semanaExtra(t) === lunes(datos.hoy); });
+  lista.appendChild(el('h2', '', extras.length || datos.yo.admin ? 'Tareas extra' : 'Añadir tarea semanal'));
+  extras.forEach(function (t) { lista.appendChild(tarjetaExtra(t)); });
   lista.appendChild(formularioExtra(persona));
 }
 
