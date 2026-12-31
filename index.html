@@ -245,7 +245,7 @@ function atrasos(tareas) {
       return;
     }
     var p = periodoDe(t, t.inicio || t.creadaEl || datos.hoy), actual = periodoDe(t, datos.hoy);
-    for (var i = 0; p < actual && i < 400; i++, p = siguiente(t, p)) {
+    for (var i = 0; p < actual && i < 5000; i++, p = siguiente(t, p)) {
       if (!estaHecha(t, p)) lista.push({ t: t, fin: finDe(t, p), cuando: rango(t, p), periodo: p });
     }
   });
@@ -364,6 +364,10 @@ function pintarSecciones(lista, tareas, persona) {
     suyas.forEach(function (t) { lista.appendChild(tarjeta(t, s[2])); });
   });
 
+  pintarExtras(lista, tareas, persona);
+}
+
+function pintarExtras(lista, tareas, persona) {
   lista.appendChild(el('h2', '', 'Tareas extra'));
   var hace = sumar(datos.hoy, -7);
   tareas.filter(function (t) { return t.frecuencia === 'extra' && (t.estado !== 'hecha' || t.hechaEl >= hace); })
@@ -374,7 +378,7 @@ function pintarSecciones(lista, tareas, persona) {
 /* ---------- Vista de calendario (ventas) ---------- */
 
 function pintarCalendario(lista, tareas, persona) {
-  var delDia = tareas.filter(function (t) { return t.fecha; });
+  var delDia = tareas.filter(function (t) { return t.frecuencia === 'dia'; });
   var cab = el('div', 'mes');
   [-1, 0, 1].forEach(function (paso) {
     if (!paso) { cab.appendChild(el('b', '', MESES[Number(mesSel.slice(5)) - 1] + ' ' + mesSel.slice(0, 4))); return; }
@@ -435,12 +439,12 @@ function pintarCalendario(lista, tareas, persona) {
   });
 
   var fijas = tareas.filter(function (t) { return t.frecuencia === 'semanal'; });
-  if (!fijas.length) return;
   var semana = lunes(datos.hoy);
-  lista.appendChild(el('h2', '', 'Tareas semanales'));
+  if (fijas.length) lista.appendChild(el('h2', '', 'Tareas semanales'));
   fijas.forEach(function (t) {
     lista.appendChild(tarjeta(t, 'Fecha de inicio: ' + corta(semana) + ' · Fecha de finalización: ' + corta(sumar(semana, 6))));
   });
+  pintarExtras(lista, tareas, persona);
 }
 
 /* ---------- Aviso rojo ---------- */
@@ -591,6 +595,15 @@ $('form').onsubmit = function (e) {
 
 if (CLAVE) llamar('cargar', []);
 else $('resumen').textContent = 'Abre la app con tu enlace personal. Si no lo tienes, pídeselo a Rubén.';
+
+// Con la app abierta, a las 00:00 (hora de España) se recarga para reiniciar los checks.
+setInterval(function () {
+  var hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' }).format(new Date());
+  var escribiendo = document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName);
+  if (!datos || hoy <= datos.hoy || $('dialogo').open || escribiendo) return;
+  if (diaSel === datos.hoy) { diaSel = hoy; mesSel = hoy.slice(0, 7); }
+  llamar('cargar', []);
+}, 30000);
 
 // Refresca al volver a la app, salvo que se esté escribiendo.
 document.addEventListener('visibilitychange', function () {
