@@ -129,6 +129,23 @@ window.google = { script: { get run() {
 } } };
 // La clave va detrás de # para que no llegue al servidor que aloja la página.
 window.addEventListener('hashchange', function () { location.reload(); });
+// Si se ha publicado una versión nueva, la página abierta se recarga sola.
+var VERSION = '5f0d19aeac';
+function revisarVersion() {
+  if (document.hidden || document.querySelector('dialog[open]')) return;
+  var foco = document.activeElement;
+  if (foco && /INPUT|TEXTAREA|SELECT/.test(foco.tagName)) return;
+  fetch(location.pathname + '?t=' + Date.now(), { cache: 'no-store' })
+    .then(function (r) { return r.ok ? r.text() : ''; })
+    .then(function (html) {
+      var nueva = (html.match(/var VERSION = '([0-9a-f]+)'/) || [])[1];
+      // Con ?v= se salta la copia guardada; si ya se intentó, no se repite.
+      if (nueva && nueva !== VERSION && location.search !== '?v=' + nueva) location.replace(location.pathname + '?v=' + nueva + location.hash);
+    }, function () {});
+}
+window.addEventListener('load', revisarVersion);
+document.addEventListener('visibilitychange', revisarVersion);
+setInterval(revisarVersion, 300000);
 </script>
 </head>
 <body>
