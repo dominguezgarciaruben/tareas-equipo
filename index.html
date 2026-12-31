@@ -130,7 +130,7 @@ window.google = { script: { get run() {
 // La clave va detrás de # para que no llegue al servidor que aloja la página.
 window.addEventListener('hashchange', function () { location.reload(); });
 // Si se ha publicado una versión nueva, la página abierta se recarga sola.
-var VERSION = 'ef025bcad1';
+var VERSION = 'b3450d4a3a';
 function revisarVersion() {
   if (document.hidden || document.querySelector('dialog[open]')) return;
   var foco = document.activeElement;
@@ -173,8 +173,6 @@ setInterval(revisarVersion, 300000);
     <h1 id="tituloForm">Nueva tarea</h1>
     <label for="titulo">Qué hay que hacer</label>
     <input id="titulo" maxlength="200" required>
-    <label for="notas">Notas (opcional)</label>
-    <textarea id="notas" rows="3" maxlength="2000"></textarea>
     <label for="nota">Anotación (opcional)</label>
     <textarea id="nota" rows="2" maxlength="2000" placeholder="Para ti o para Rubén"></textarea>
     <label for="para">Para quién</label>
@@ -351,7 +349,6 @@ function tarjeta(t, lineaFechas) {
   var titulo = el('div', 'titulo' + (puedeEditar(t) ? ' editable' : ''), t.titulo);
   if (puedeEditar(t)) titulo.onclick = function () { abrir(t); };
   cuerpo.appendChild(titulo);
-  if (t.notas) cuerpo.appendChild(el('div', 'notas', t.notas));
   if (lineaFechas && REPETIDA[t.frecuencia] && t.fecha) lineaFechas += ' · Se repite hasta el ' + corta(t.fecha);
   if (lineaFechas) cuerpo.appendChild(el('div', 'fechas', lineaFechas));
   cuerpo.appendChild(anotacion(t));
@@ -763,7 +760,6 @@ function abrir(t, nueva) {
   $('titulo').value = t ? t.titulo : (nueva && nueva.titulo) || '';
   $('nota').value = t ? t.anotacion : '';
   $('guardar').textContent = t ? 'Guardar' : 'Añadir';
-  $('notas').value = t ? t.notas : '';
   $('inicio').value = t ? t.inicio : datos.hoy;
   $('fecha').value = t && (REPETIDA[t.frecuencia] || t.frecuencia === 'dia') ? t.fecha : '';
   $('para').textContent = '';
@@ -791,7 +787,7 @@ $('form').onsubmit = function (e) {
   e.preventDefault();
   var t = editando || {};
   var finde = $('frecuencia').value === 'finde', fr = finde ? 'semanal' : $('frecuencia').value;
-  var d = { id: t.id || '', titulo: $('titulo').value, notas: $('notas').value, anotacion: $('nota').value, para: $('para').value,
+  var d = { id: t.id || '', titulo: $('titulo').value, notas: t.notas || '', anotacion: $('nota').value, para: $('para').value,
     frecuencia: t.frecuencia === 'dia' ? 'dia' : fr, tipo: t.frecuencia === 'dia' ? t.tipo : finde ? 'finde' : '',
     inicio: $('inicio').value || (REPETIDA[fr] ? t.inicio || '' : ''), fecha: $('fecha').value };
   $('dialogo').close();
