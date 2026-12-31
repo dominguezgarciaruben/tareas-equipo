@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Tareas del equipo</title>
+<meta charset="utf-8">
+<style>
+  :root { --fondo:#0d0d0f; --caja:#18181c; --borde:#2a2a31; --texto:#f4f4f5; --suave:#9a9aa5; --rojo:#e5322d; --amarillo:#ffd23f; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--fondo); color:var(--texto); font:16px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; padding:20px 16px 110px; }
+  main { max-width:640px; margin:0 auto; }
+  h1 { font-size:26px; letter-spacing:-.02em; }
+  .sub { color:var(--suave); margin:2px 0 18px; }
+  .fila { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
+  .chip { background:var(--caja); border:1px solid var(--borde); color:var(--suave); border-radius:99px; padding:7px 14px; font:inherit; font-size:14px; cursor:pointer; }
+  .chip.on { background:var(--texto); color:#000; border-color:var(--texto); font-weight:600; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--suave); margin:20px 0 8px; }
+  h2.tarde { color:var(--rojo); }
+  .tarea { display:flex; gap:12px; background:var(--caja); border:1px solid var(--borde); border-radius:14px; padding:14px; margin-bottom:8px; }
+  .check { flex:none; width:26px; height:26px; border-radius:50%; border:2px solid var(--suave); background:none; color:#000; cursor:pointer; font-size:15px; }
+  .hecha .check { background:var(--amarillo); border-color:var(--amarillo); }
+  .hecha .titulo { text-decoration:line-through; color:var(--suave); }
+  .cuerpo { flex:1; min-width:0; overflow-wrap:anywhere; }
+  .editable { cursor:pointer; }
+  .notas { color:var(--suave); font-size:14px; white-space:pre-wrap; margin-top:3px; }
+  .meta { display:flex; gap:10px; flex-wrap:wrap; font-size:12px; color:var(--suave); margin-top:7px; }
+  .meta .alta, .meta .tarde { color:var(--rojo); font-weight:700; }
+  .vacio { color:var(--suave); text-align:center; padding:48px 0; }
+  .nueva { position:fixed; left:16px; right:16px; bottom:18px; max-width:640px; margin:0 auto; background:var(--rojo); color:#fff; border:0; border-radius:14px; padding:16px; font:700 16px inherit; font-family:inherit; cursor:pointer; box-shadow:0 8px 30px #0009; }
+  dialog { margin:auto; width:min(94vw,520px); background:var(--caja); color:var(--texto); border:1px solid var(--borde); border-radius:18px; padding:20px; }
+  dialog::backdrop { background:#000b; }
+  label { display:block; font-size:13px; color:var(--suave); margin:12px 0 4px; }
+  input, textarea, select { width:100%; background:var(--fondo); color:var(--texto); border:1px solid var(--borde); border-radius:10px; padding:11px; font:inherit; color-scheme:dark; }
+  .dos { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .botones { display:flex; gap:8px; margin-top:18px; }
+  .botones button { flex:1; border-radius:10px; padding:12px; font:inherit; font-weight:600; cursor:pointer; border:1px solid var(--borde); background:none; color:var(--texto); }
+  .botones .ok { background:var(--rojo); border-color:var(--rojo); color:#fff; }
+  .botones .quitar { color:var(--rojo); }
+  #aviso { position:fixed; top:12px; left:16px; right:16px; max-width:520px; margin:0 auto; background:var(--texto); color:#000; border-radius:10px; padding:12px; text-align:center; font-weight:600; }
+  [hidden] { display:none !important; }
+  body.ocupado main { opacity:.6; pointer-events:none; }
+</style>
+<script>
+var API = "https://script.google.com/macros/s/AKfycbynwsVOmaWemKDeBGT-hbhev0fb_A27KFRpL8ewUKaD_0qgokFEbtOd-q3NhwMTzSCnkg/exec";
+window.google = { script: { get run() {
+  var ok, ko, o = {
+    withSuccessHandler: function (f) { ok = f; return o; },
+    withFailureHandler: function (f) { ko = f; return o; }
+  };
+  ['cargar', 'guardarTarea', 'marcar', 'borrar'].forEach(function (fn) {
+    o[fn] = function (clave) {
+      // Sin cookies: así no influyen las cuentas de Google abiertas en el navegador.
+      // text/plain evita la consulta previa CORS, que Apps Script no admite.
+      fetch(API, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ fn: fn, clave: clave, args: [].slice.call(arguments, 1) }) })
+        .then(function (r) { return r.json(); })
+        .then(function (r) { if (r.ok) ok(r.datos); else ko(new Error(r.error)); },
+          function () { ko(new Error('No hay conexión con las tareas. Vuelve a intentarlo.')); });
+    };
+  });
+  return o;
+} } };
+// La clave va detrás de # para que no llegue al servidor que aloja la página.
+window.addEventListener('hashchange', function () { location.reload(); });
+</script>
+</head>
+<body>
+<main>
+  <h1 id="saludo">Tareas del equipo</h1>
+  <p class="sub" id="resumen">Cargando…</p>
+  <div class="fila" id="personas"></div>
+  <div class="fila" id="vistas"></div>
+  <div id="lista"></div>
+</main>
+<button class="nueva" id="nueva" hidden>+ Nueva tarea</button>
+<div id="aviso" hidden role="status"></div>
+
+<dialog id="dialogo">
+  <form id="form">
+    <h1 id="tituloForm">Nueva tarea</h1>
+    <label for="titulo">Qué hay que hacer</label>
+    <input id="titulo" maxlength="200" required>
+    <label for="notas">Notas (opcional)</label>
+    <textarea id="notas" rows="3" maxlength="2000"></textarea>
+    <div id="cajaPara">
+      <label for="para">Para quién</label>
+      <select id="para"></select>
+    </div>
+    <div class="dos">
+      <div><label for="fecha">Fecha límite</label><input type="date" id="fecha"></div>
+      <div><label for="prioridad">Prioridad</label>
+        <select id="prioridad"><option value="normal">Normal</option><option value="alta">Alta</option></select></div>
+    </div>
+    <div class="botones">
+      <button type="button" class="quitar" id="quitar">Borrar</button>
+      <button type="button" id="cancelar">Cancelar</button>
+      <button class="ok">Guardar</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+var CLAVE = new URLSearchParams(location.hash.slice(1)).get('k') || '';
+var datos = null, vista = 'pendientes', quien = '', editando = '';
+var $ = function (id) { return document.getElementById(id); };
+
+function el(tag, clase, texto) {
+  var n = document.createElement(tag);
+  if (clase) n.className = clase;
+  if (texto) n.textContent = texto;
+  return n;
+}
+
+function aviso(texto) {
+  $('aviso').textContent = texto;
+  $('aviso').hidden = false;
+  clearTimeout(aviso.t);
+  aviso.t = setTimeout(function () { $('aviso').hidden = true; }, 4000);
+}
+
+function llamar(fn, args, despues) {
+  document.body.classList.add('ocupado');
+  var run = google.script.run
+    .withSuccessHandler(function (r) {
+      document.body.classList.remove('ocupado');
+      datos = r;
+      pintar();
+      if (despues) despues();
+    })
+    .withFailureHandler(function (e) {
+      document.body.classList.remove('ocupado');
+      aviso(e.message.replace(/^Error: /, ''));
+      if (!datos) $('resumen').textContent = e.message.replace(/^Error: /, '');
+    });
+  run[fn].apply(run, [CLAVE].concat(args));
+}
+
+function chips(caja, opciones, activa, elegir) {
+  caja.textContent = '';
+  opciones.forEach(function (o) {
+    var b = el('button', 'chip' + (o[0] === activa ? ' on' : ''), o[1]);
+    b.onclick = function () { elegir(o[0]); pintar(); };
+    caja.appendChild(b);
+  });
+}
+
+function fechaCorta(f) {
+  var p = f.split('-');
+  return p[2] + '/' + p[1] + (p[0] === datos.hoy.slice(0, 4) ? '' : '/' + p[0].slice(2));
+}
+
+function tarjeta(t) {
+  var hecha = t.estado === 'hecha';
+  var puedeEditar = datos.yo.admin || t.creadaPor === datos.yo.nombre;
+  var caja = el('div', 'tarea' + (hecha ? ' hecha' : ''));
+
+  var check = el('button', 'check', hecha ? '✓' : '');
+  check.setAttribute('aria-label', hecha ? 'Volver a pendiente' : 'Marcar como hecha');
+  check.onclick = function () { llamar('marcar', [t.id, !hecha]); };
+
+  var cuerpo = el('div', 'cuerpo' + (puedeEditar ? ' editable' : ''));
+  cuerpo.appendChild(el('div', 'titulo', t.titulo));
+  if (t.notas) cuerpo.appendChild(el('div', 'notas', t.notas));
+  var meta = el('div', 'meta');
+  if (t.prioridad === 'alta' && !hecha) meta.appendChild(el('span', 'alta', 'PRIORIDAD ALTA'));
+  if (datos.yo.admin) meta.appendChild(el('span', '', t.para));
+  if (t.fecha && !hecha) meta.appendChild(el('span', t.fecha < datos.hoy ? 'tarde' : '', 'Para el ' + fechaCorta(t.fecha)));
+  if (hecha && t.hechaEl) meta.appendChild(el('span', '', 'Hecha el ' + fechaCorta(t.hechaEl)));
+  cuerpo.appendChild(meta);
+  if (puedeEditar) cuerpo.onclick = function () { abrir(t); };
+
+  caja.appendChild(check);
+  caja.appendChild(cuerpo);
+  return caja;
+}
+
+function pintar() {
+  var mias = datos.tareas.filter(function (t) { return !quien || t.para === quien; });
+  var pend = mias.filter(function (t) { return t.estado !== 'hecha'; });
+  var tarde = pend.filter(function (t) { return t.fecha && t.fecha < datos.hoy; }).length;
+
+  $('saludo').textContent = 'Hola, ' + datos.yo.nombre;
+  $('resumen').textContent = pend.length + (pend.length === 1 ? ' tarea pendiente' : ' tareas pendientes') +
+    (tarde ? ' · ' + tarde + (tarde === 1 ? ' atrasada' : ' atrasadas') : '');
+  $('nueva').hidden = false;
+
+  $('personas').hidden = !datos.yo.admin;
+  chips($('personas'), [['', 'Todo el equipo']].concat(datos.equipo.map(function (n) { return [n, n]; })), quien,
+    function (v) { quien = v; });
+  chips($('vistas'), [['pendientes', 'Pendientes'], ['hechas', 'Hechas']], vista, function (v) { vista = v; });
+
+  var lista = $('lista');
+  lista.textContent = '';
+  var grupos;
+  if (vista === 'hechas') {
+    grupos = [['', mias.filter(function (t) { return t.estado === 'hecha'; })
+      .sort(function (a, b) { return b.hechaEl.localeCompare(a.hechaEl); }).slice(0, 50)]];
+  } else {
+    pend.sort(function (a, b) {
+      return (b.prioridad === 'alta') - (a.prioridad === 'alta') || (a.fecha || '9999').localeCompare(b.fecha || '9999');
+    });
+    grupos = [
+      ['Atrasadas', pend.filter(function (t) { return t.fecha && t.fecha < datos.hoy; }), 'tarde'],
+      ['Hoy', pend.filter(function (t) { return t.fecha === datos.hoy; })],
+      ['Próximas', pend.filter(function (t) { return t.fecha > datos.hoy; })],
+      ['Sin fecha', pend.filter(function (t) { return !t.fecha; })]
+    ];
+  }
+  grupos.forEach(function (g) {
+    if (!g[1].length) return;
+    if (g[0]) lista.appendChild(el('h2', g[2] || '', g[0]));
+    g[1].forEach(function (t) { lista.appendChild(tarjeta(t)); });
+  });
+  if (!lista.children.length) {
+    lista.appendChild(el('p', 'vacio', vista === 'hechas' ? 'Todavía no hay tareas hechas.' : '¡Todo al día! No hay nada pendiente.'));
+  }
+}
+
+function abrir(t) {
+  editando = t ? t.id : '';
+  $('tituloForm').textContent = t ? 'Editar tarea' : 'Nueva tarea';
+  $('titulo').value = t ? t.titulo : '';
+  $('notas').value = t ? t.notas : '';
+  $('fecha').value = t ? t.fecha : '';
+  $('prioridad').value = t ? t.prioridad : 'normal';
+  $('para').textContent = '';
+  datos.equipo.forEach(function (n) { $('para').add(new Option(n, n)); });
+  $('para').value = t ? t.para : (quien || datos.yo.nombre);
+  $('cajaPara').hidden = !datos.yo.admin;
+  $('quitar').hidden = !t;
+  $('dialogo').showModal();
+}
+
+$('nueva').onclick = function () { abrir(null); };
+$('cancelar').onclick = function () { $('dialogo').close(); };
+$('quitar').onclick = function () {
+  if (!confirm('¿Borrar esta tarea?')) return;
+  $('dialogo').close();
+  llamar('borrar', [editando]);
+};
+$('form').onsubmit = function (e) {
+  e.preventDefault();
+  var d = { id: editando, titulo: $('titulo').value, notas: $('notas').value, para: $('para').value,
+    fecha: $('fecha').value, prioridad: $('prioridad').value };
+  $('dialogo').close();
+  llamar('guardarTarea', [d]);
+};
+
+if (CLAVE) llamar('cargar', []);
+else $('resumen').textContent = 'Abre la app con tu enlace personal. Si no lo tienes, pídeselo a Rubén.';
+
+// Refresca al volver a la app para ver tareas nuevas.
+document.addEventListener('visibilitychange', function () {
+  if (!document.hidden && CLAVE && !$('dialogo').open) llamar('cargar', []);
+});
+</script>
+</body>
+</html>
