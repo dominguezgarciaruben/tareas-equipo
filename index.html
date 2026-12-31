@@ -98,6 +98,14 @@
   .anotacion.llena summary { color:var(--naranja); }
   .anotacion textarea { width:100%; margin-top:8px; font-size:14px; }
   .anotacion button { margin-top:6px; background:var(--naranja); color:#000; border:0; border-radius:10px; padding:8px 16px; font:inherit; font-size:13px; font-weight:900; cursor:pointer; }
+  .resumenSemana { font-weight:900; margin:12px 0 4px; }
+  .registro { background:var(--caja); border:1px solid var(--borde); border-radius:12px; padding:10px 12px; margin-bottom:8px; font-size:14px; }
+  .registro small { display:block; color:var(--suave); margin-top:4px; }
+  .registro .si { color:#22c55e; font-weight:900; } .registro .no { color:var(--rojo); font-weight:900; }
+  .dias7 { display:grid; grid-template-columns:repeat(7,1fr); text-align:center; margin-top:8px; font-size:12px; color:var(--suave); }
+  .dias7 b { display:block; font-size:16px; }
+  .saltar { display:block; margin-top:8px; font-size:12px; color:var(--suave); }
+  .saltar input { margin-left:8px; width:auto; padding:6px; }
 </style>
 <script>
 var API = "https://script.google.com/macros/s/AKfycbynwsVOmaWemKDeBGT-hbhev0fb_A27KFRpL8ewUKaD_0qgokFEbtOd-q3NhwMTzSCnkg/exec";
@@ -106,7 +114,7 @@ window.google = { script: { get run() {
     withSuccessHandler: function (f) { ok = f; return o; },
     withFailureHandler: function (f) { ko = f; return o; }
   };
-  ['cargar', 'guardarTarea', 'marcar', 'fechas', 'anotar', 'borrar'].forEach(function (fn) {
+  ['cargar', 'guardarTarea', 'marcar', 'anotar', 'borrar'].forEach(function (fn) {
     o[fn] = function (clave) {
       // Sin cookies: así no influyen las cuentas de Google abiertas en el navegador.
       // text/plain evita la consulta previa CORS, que Apps Script no admite.
@@ -168,7 +176,7 @@ window.addEventListener('hashchange', function () { location.reload(); });
 
 <script>
 var CLAVE = new URLSearchParams(location.hash.slice(1)).get('k') || '';
-var datos = null, quien = '', editando = '', diaSel = '', mesSel = '', abierta = false;
+var datos = null, quien = '', editando = '', diaSel = '', mesSel = '', abierta = false, semSel = '';
 var $ = function (id) { return document.getElementById(id); };
 var MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 var DEL_DIA = [['video', 'Presentarse con vídeo + texto a…'], ['prellamada', 'Realizar prellamada y preguntas de filtro a…'],
@@ -236,10 +244,19 @@ function estaHecha(t, p) {
   return REPETIDA[t.frecuencia] ? datos.hechos.some(function (h) { return h.id === t.id && h.periodo === p; }) : t.estado === 'hecha';
 }
 
+/** Lunes de la semana a la que pertenece una extra. */
+function semanaExtra(t) { return lunes(t.fecha || t.inicio || t.creadaEl || datos.hoy); }
+function semanaTexto(l) { return 'del ' + corta(l) + ' al ' + corta(sumar(l, 6)); }
+
 /** Lo que ya venció sin el check verde. */
 function atrasos(tareas) {
   var lista = [];
   tareas.forEach(function (t) {
+    if (t.frecuencia === 'extra') {
+      var s = semanaExtra(t);
+      if (t.estado !== 'hecha' && s < lunes(datos.hoy)) lista.push({ t: t, fin: sumar(s, 6), cuando: 'semana ' + semanaTexto(s), periodo: '' });
+      return;
+    }
     if (!REPETIDA[t.frecuencia]) {
       if (t.estado !== 'hecha' && t.fecha && t.fecha < datos.hoy) lista.push({ t: t, fin: t.fecha, cuando: corta(t.fecha), periodo: '' });
       return;
@@ -313,39 +330,22 @@ function tarjeta(t, lineaFechas) {
   return caja;
 }
 
-function campoFecha(texto, valor) {
-  var caja = el('div'), etiqueta = el('label', '', texto), entrada = el('input');
-  entrada.type = 'date';
-  entrada.value = valor || '';
-  etiqueta.appendChild(entrada);
-  caja.appendChild(etiqueta);
-  return { caja: caja, entrada: entrada };
-}
-
 function tarjetaExtra(t) {
-  var c = tarjeta(t), r = el('div', 'rango');
-  var ini = campoFecha('Fecha de inicio', t.inicio), fin = campoFecha('Fecha de finalización', t.fecha);
-  ini.entrada.onchange = fin.entrada.onchange = function () { llamar('fechas', [t.id, ini.entrada.value, fin.entrada.value]); };
-  r.appendChild(ini.caja);
-  r.appendChild(fin.caja);
-  c.querySelector('.cuerpo').insertBefore(r, c.querySelector('.anotacion'));
-  return c;
+  var s = semanaExtra(t);
+  return tarjeta(t, 'Fecha de inicio: ' + corta(s) + ' · Fecha de finalización: ' + corta(sumar(s, 6)));
 }
 
 function formularioExtra(persona) {
-  var f = el('form', 'nuevaExtra'), texto = el('input');
-  texto.placeholder = 'Nueva tarea extra';
+  var f = el('form', 'anadir'), texto = el('input');
+  texto.placeholder = 'Nueva tarea extra de esta semana';
+  texto.setAttribute('aria-label', 'Nueva tarea extra');
   texto.maxLength = 200;
   texto.required = true;
-  var r = el('div', 'rango'), ini = campoFecha('Fecha de inicio'), fin = campoFecha('Fecha de finalización');
-  r.appendChild(ini.caja);
-  r.appendChild(fin.caja);
   f.appendChild(texto);
-  f.appendChild(r);
-  f.appendChild(el('button', '', '+ Añadir tarea'));
+  f.appendChild(el('button', '', '+'));
   f.onsubmit = function (e) {
     e.preventDefault();
-    llamar('guardarTarea', [{ titulo: texto.value, para: persona, frecuencia: 'extra', inicio: ini.entrada.value, fecha: fin.entrada.value }]);
+    llamar('guardarTarea', [{ titulo: texto.value, para: persona, frecuencia: 'extra' }]);
   };
   return f;
 }
@@ -369,10 +369,108 @@ function pintarSecciones(lista, tareas, persona) {
 
 function pintarExtras(lista, tareas, persona) {
   lista.appendChild(el('h2', '', 'Tareas extra'));
-  var hace = sumar(datos.hoy, -7);
-  tareas.filter(function (t) { return t.frecuencia === 'extra' && (t.estado !== 'hecha' || t.hechaEl >= hace); })
+  tareas.filter(function (t) { return t.frecuencia === 'extra' && semanaExtra(t) === lunes(datos.hoy); })
     .forEach(function (t) { lista.appendChild(tarjetaExtra(t)); });
   lista.appendChild(formularioExtra(persona));
+}
+
+/* ---------- Historial por semanas (solo lectura) ---------- */
+
+function registro(titulo, estado, clase, nota) {
+  var caja = el('div', 'registro');
+  caja.appendChild(el('span', clase, estado + ' '));
+  caja.appendChild(el('span', '', titulo));
+  if (nota) caja.appendChild(el('small', '', nota));
+  return caja;
+}
+
+function pintarHistorial(lista, tareas) {
+  var actual = lunes(datos.hoy), fin = sumar(semSel, 6), hechas = 0, total = 0;
+  var cab = el('div', 'mes');
+  [-7, 0, 7].forEach(function (paso) {
+    if (!paso) { cab.appendChild(el('b', '', 'Semana ' + semanaTexto(semSel))); return; }
+    var b = el('button', '', paso < 0 ? '‹' : '›');
+    b.setAttribute('aria-label', paso < 0 ? 'Semana anterior' : 'Semana siguiente');
+    b.disabled = paso > 0 && semSel >= actual;
+    b.onclick = function () { semSel = sumar(semSel, paso); pintar(); };
+    cab.appendChild(b);
+  });
+  lista.appendChild(cab);
+  var saltar = el('label', 'saltar', 'Ir a la semana del día'), dia = el('input');
+  dia.type = 'date';
+  dia.max = datos.hoy;
+  dia.onchange = function () { if (dia.value) { semSel = lunes(dia.value > datos.hoy ? datos.hoy : dia.value); pintar(); } };
+  saltar.appendChild(dia);
+  lista.appendChild(saltar);
+  var resumen = el('div', 'resumenSemana');
+  lista.appendChild(resumen);
+
+  // Cuenta y describe un periodo de una tarea fija o una tarea suelta.
+  function estado(hecha, vence, el_) {
+    total++;
+    if (hecha) { hechas++; return ['✓', 'si', el_ && el_ > vence ? 'Hecha con retraso el ' + corta(el_) : '']; }
+    return vence < datos.hoy ? ['✗', 'no', 'No se realizó'] : ['○', '', 'Pendiente'];
+  }
+  function marcaDe(t, p) { return datos.hechos.filter(function (h) { return h.id === t.id && h.periodo === p; })[0]; }
+  function empezada(t, p) { return p >= periodoDe(t, t.inicio || t.creadaEl) && p <= periodoDe(t, datos.hoy); }
+  function seccion(nombre, filas) {
+    if (!filas.length) return;
+    lista.appendChild(el('h2', '', nombre));
+    filas.forEach(function (f) { lista.appendChild(f); });
+  }
+  function fijas(frecuencia) { return tareas.filter(function (t) { return t.frecuencia === frecuencia; }); }
+
+  var diarias = [];
+  fijas('diaria').forEach(function (t) {
+    var rejilla = el('div', 'dias7'), alguno = false;
+    ['L', 'M', 'X', 'J', 'V', 'S', 'D'].forEach(function (letra, i) {
+      var f = sumar(semSel, i), celda = el('div', '', letra), simbolo = el('b', '', '·');
+      if (empezada(t, f)) {
+        var e = estado(!!marcaDe(t, f), f, '');
+        simbolo.textContent = e[0];
+        simbolo.className = e[1];
+        alguno = true;
+      }
+      celda.appendChild(simbolo);
+      rejilla.appendChild(celda);
+    });
+    if (!alguno) return;
+    var caja = el('div', 'registro', t.titulo);
+    caja.appendChild(rejilla);
+    diarias.push(caja);
+  });
+  seccion('Diarias', diarias);
+
+  seccion('Semanales', fijas('semanal').filter(function (t) { return empezada(t, semSel); }).map(function (t) {
+    var h = marcaDe(t, semSel), e = estado(!!h, fin, h && h.el);
+    return registro(t.titulo, e[0], e[1], e[2]);
+  }));
+
+  var mensuales = [];
+  [semSel.slice(0, 7), fin.slice(0, 7)].filter(function (m, i, a) { return a.indexOf(m) === i; }).forEach(function (m) {
+    fijas('mensual').filter(function (t) { return empezada(t, m); }).forEach(function (t) {
+      var h = marcaDe(t, m), e = estado(!!h, finDeMes(m), h && h.el);
+      mensuales.push(registro(t.titulo + ' (' + MESES[Number(m.slice(5)) - 1] + ')', e[0], e[1], e[2]));
+    });
+  });
+  seccion('Mensuales', mensuales);
+
+  function sueltas(filtro, texto, vence) {
+    return tareas.filter(filtro).map(function (t) {
+      var e = estado(t.estado === 'hecha', vence(t), t.hechaEl);
+      var nota = [e[2], t.anotacion ? 'Anotación: ' + t.anotacion : ''].filter(Boolean).join(' · ');
+      return registro(texto(t), e[0], e[1], nota);
+    });
+  }
+  seccion('Extra', sueltas(function (t) { return t.frecuencia === 'extra' && semanaExtra(t) === semSel; },
+    function (t) { return t.titulo; }, function () { return fin; }));
+  for (var i = 0; i < 7; i++) {
+    (function (f) {
+      seccion('Día ' + corta(f), sueltas(function (t) { return t.frecuencia === 'dia' && t.fecha === f; }, nombreTarea, function () { return f; }));
+    })(sumar(semSel, i));
+  }
+
+  resumen.textContent = total ? hechas + ' de ' + total + ' hechas' : 'No hay tareas registradas esta semana.';
 }
 
 /* ---------- Vista de calendario (ventas) ---------- */
@@ -416,7 +514,7 @@ function pintarCalendario(lista, tareas, persona) {
     lista.appendChild(el('h3', '', d[1]));
     delDia.filter(function (t) { return t.fecha === diaSel && (t.tipo || 'otra') === d[0]; }).forEach(function (t) {
       var c = tarjeta(t);
-      if (puedeEditar(t)) {
+      if (datos.yo.admin) {
         var x = el('button', 'quitarla', '×');
         x.setAttribute('aria-label', 'Borrar');
         x.onclick = function () { if (confirm('¿Borrar "' + t.titulo + '"?')) llamar('borrar', [t.id]); };
@@ -545,7 +643,15 @@ function pintar() {
 
   var lista = $('lista');
   lista.textContent = '';
-  if (ficha.rol === 'ventas') pintarCalendario(lista, tareas, persona);
+  var modos = el('div', 'fila');
+  [['', 'Tareas'], ['si', 'Historial']].forEach(function (m) {
+    var b = el('button', 'chip' + (!semSel === !m[0] ? ' on' : ''), m[1]);
+    b.onclick = function () { semSel = m[0] ? lunes(datos.hoy) : ''; pintar(); };
+    modos.appendChild(b);
+  });
+  lista.appendChild(modos);
+  if (semSel) pintarHistorial(lista, tareas);
+  else if (ficha.rol === 'ventas') pintarCalendario(lista, tareas, persona);
   else pintarSecciones(lista, tareas, persona);
 }
 
@@ -553,7 +659,8 @@ function pintar() {
 
 function ajustarFechas() {
   var fr = $('frecuencia').value;
-  $('cajaFechas').hidden = !!REPETIDA[fr];
+  // Solo las tareas de un día del calendario tienen fecha a mano; el resto va por semanas o periodos.
+  $('cajaFechas').hidden = !(editando && editando.frecuencia === 'dia') || !!REPETIDA[fr];
 }
 
 function abrir(t) {
@@ -571,7 +678,7 @@ function abrir(t) {
   $('para').disabled = !datos.yo.admin;
   $('frecuencia').disabled = !datos.yo.admin || delDia;
   ajustarFechas();
-  $('quitar').hidden = !t;
+  $('quitar').hidden = !t || !datos.yo.admin;
   $('dialogo').showModal();
 }
 
