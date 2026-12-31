@@ -161,7 +161,7 @@ window.addEventListener('hashchange', function () { location.reload(); });
     <label for="para">Para quién</label>
     <select id="para"></select>
     <label for="frecuencia">Tipo</label>
-    <select id="frecuencia"><option value="extra">Extra</option><option value="diaria">Diaria</option><option value="semanal">Semanal</option><option value="mensual">Mensual</option></select>
+    <select id="frecuencia"><option value="extra">Extra</option><option value="diaria">Diaria</option><option value="semanal">Semanal</option><option value="finde">Semanal (fin de semana)</option><option value="mensual">Mensual</option></select>
     <div class="dos" id="cajaFechas">
       <div><label for="inicio">Fecha de inicio</label><input type="date" id="inicio"></div>
       <div><label for="fecha">Fecha de finalización</label><input type="date" id="fecha"></div>
@@ -234,10 +234,17 @@ function corta(f) { var p = f.split('-'); return p[2] + '/' + p[1] + (p[0] === d
 var REPETIDA = { diaria: 1, semanal: 1, mensual: 1 };
 function periodoDe(t, f) { return t.frecuencia === 'diaria' ? f : t.frecuencia === 'semanal' ? lunes(f) : f.slice(0, 7); }
 function siguiente(t, p) { return t.frecuencia === 'diaria' ? sumar(p, 1) : t.frecuencia === 'semanal' ? sumar(p, 7) : mesSiguiente(p, 1); }
-function finDe(t, p) { return t.frecuencia === 'diaria' ? p : t.frecuencia === 'semanal' ? sumar(p, 6) : finDeMes(p); }
+// En las semanales del coach, las de diario vencen el viernes y las de fin de semana el domingo.
+function partida(t) { return datos.equipo.some(function (p) { return p.nombre === t.para && p.rol === 'equipo'; }); }
+function finDe(t, p) {
+  if (t.frecuencia === 'diaria') return p;
+  if (t.frecuencia === 'mensual') return finDeMes(p);
+  return sumar(p, partida(t) && t.tipo !== 'finde' ? 4 : 6);
+}
+function inicioDe(t, p) { return t.tipo === 'finde' ? sumar(p, 5) : p; }
 function rango(t, p) {
   if (t.frecuencia === 'diaria') return corta(p);
-  var ini = t.frecuencia === 'semanal' ? p : p + '-01';
+  var ini = t.frecuencia === 'semanal' ? inicioDe(t, p) : p + '-01';
   return 'del ' + corta(ini) + ' al ' + corta(finDe(t, p));
 }
 function estaHecha(t, p) {
@@ -261,8 +268,8 @@ function atrasos(tareas) {
       if (t.estado !== 'hecha' && t.fecha && t.fecha < datos.hoy) lista.push({ t: t, fin: t.fecha, cuando: corta(t.fecha), periodo: '' });
       return;
     }
-    var p = periodoDe(t, t.inicio || t.creadaEl || datos.hoy), actual = periodoDe(t, datos.hoy);
-    for (var i = 0; p < actual && i < 5000; i++, p = siguiente(t, p)) {
+    var p = periodoDe(t, t.inicio || t.creadaEl || datos.hoy);
+    for (var i = 0; finDe(t, p) < datos.hoy && i < 5000; i++, p = siguiente(t, p)) {
       if (!estaHecha(t, p)) lista.push({ t: t, fin: finDe(t, p), cuando: rango(t, p), periodo: p });
     }
   });
@@ -354,15 +361,23 @@ function formularioExtra(persona) {
 
 function pintarSecciones(lista, tareas, persona) {
   var semana = lunes(datos.hoy), mes = datos.hoy.slice(0, 7);
-  [['diaria', 'Tareas diarias', 'Todos los días'],
-   ['semanal', 'Tareas semanales', 'Fecha de inicio: ' + corta(semana) + ' · Fecha de finalización: ' + corta(sumar(semana, 6))],
-   ['mensual', 'Tareas mensuales', 'Fecha de inicio: ' + corta(mes + '-01') + ' · Fecha de finalización: ' + corta(finDeMes(mes))]
-  ].forEach(function (s) {
-    var suyas = tareas.filter(function (t) { return t.frecuencia === s[0]; });
+  var fechas = function (d, h) { return 'Fecha de inicio: ' + corta(d) + ' · Fecha de finalización: ' + corta(h); };
+  var coach = tareas.length && partida(tareas[0]);
+  function seccion(titulo, linea, filtro, subtitulo) {
+    var suyas = tareas.filter(filtro);
     if (!suyas.length) return;
-    lista.appendChild(el('h2', '', s[1]));
-    suyas.forEach(function (t) { lista.appendChild(tarjeta(t, s[2])); });
-  });
+    if (titulo) lista.appendChild(el('h2', '', titulo));
+    if (subtitulo) lista.appendChild(el('h3', '', subtitulo));
+    suyas.forEach(function (t) { lista.appendChild(tarjeta(t, linea)); });
+  }
+  seccion('Tareas diarias', 'Todos los días', function (t) { return t.frecuencia === 'diaria'; });
+  if (coach) {
+    seccion('Tareas semanales', fechas(semana, sumar(semana, 4)), function (t) { return t.frecuencia === 'semanal' && t.tipo !== 'finde'; }, 'Lunes - Viernes');
+    seccion('', fechas(sumar(semana, 5), sumar(semana, 6)), function (t) { return t.frecuencia === 'semanal' && t.tipo === 'finde'; }, 'Fin de semana');
+  } else {
+    seccion('Tareas semanales', fechas(semana, sumar(semana, 6)), function (t) { return t.frecuencia === 'semanal'; });
+  }
+  seccion('Tareas mensuales', fechas(mes + '-01', finDeMes(mes)), function (t) { return t.frecuencia === 'mensual'; });
 
   pintarExtras(lista, tareas, persona);
 }
@@ -441,10 +456,14 @@ function pintarHistorial(lista, tareas) {
   });
   seccion('Diarias', diarias);
 
-  seccion('Semanales', fijas('semanal').filter(function (t) { return empezada(t, semSel); }).map(function (t) {
-    var h = marcaDe(t, semSel), e = estado(!!h, fin, h && h.el);
-    return registro(t.titulo, e[0], e[1], e[2]);
-  }));
+  function semanales(finde) {
+    return fijas('semanal').filter(function (t) { return empezada(t, semSel) && (partida(t) && t.tipo === 'finde') === finde; }).map(function (t) {
+      var h = marcaDe(t, semSel), e = estado(!!h, finDe(t, semSel), h && h.el);
+      return registro(t.titulo, e[0], e[1], e[2]);
+    });
+  }
+  seccion('Semanales', semanales(false));
+  seccion('Semanales · fin de semana', semanales(true));
 
   var mensuales = [];
   [semSel.slice(0, 7), fin.slice(0, 7)].filter(function (m, i, a) { return a.indexOf(m) === i; }).forEach(function (m) {
@@ -658,7 +677,7 @@ function pintar() {
 /* ---------- Editor (admin y tareas propias) ---------- */
 
 function ajustarFechas() {
-  var fr = $('frecuencia').value;
+  var fr = $('frecuencia').value === 'finde' ? 'semanal' : $('frecuencia').value;
   // Solo las tareas de un día del calendario tienen fecha a mano; el resto va por semanas o periodos.
   $('cajaFechas').hidden = !(editando && editando.frecuencia === 'dia') || !!REPETIDA[fr];
 }
@@ -673,7 +692,7 @@ function abrir(t) {
   $('para').textContent = '';
   datos.equipo.forEach(function (p) { $('para').add(new Option(p.nombre, p.nombre)); });
   $('para').value = t ? t.para : (quien || datos.yo.nombre);
-  $('frecuencia').value = t && REPETIDA[t.frecuencia] ? t.frecuencia : 'extra';
+  $('frecuencia').value = t && REPETIDA[t.frecuencia] ? (t.tipo === 'finde' ? 'finde' : t.frecuencia) : 'extra';
   var delDia = t && t.frecuencia === 'dia';
   $('para').disabled = !datos.yo.admin;
   $('frecuencia').disabled = !datos.yo.admin || delDia;
@@ -693,9 +712,10 @@ $('quitar').onclick = function () {
 $('form').onsubmit = function (e) {
   e.preventDefault();
   var t = editando || {};
+  var finde = $('frecuencia').value === 'finde', fr = finde ? 'semanal' : $('frecuencia').value;
   var d = { id: t.id || '', titulo: $('titulo').value, notas: $('notas').value, para: $('para').value,
-    frecuencia: t.frecuencia === 'dia' ? 'dia' : $('frecuencia').value, tipo: t.tipo || '',
-    inicio: $('inicio').value || (REPETIDA[$('frecuencia').value] ? t.inicio || '' : ''), fecha: $('fecha').value };
+    frecuencia: t.frecuencia === 'dia' ? 'dia' : fr, tipo: t.frecuencia === 'dia' ? t.tipo : finde ? 'finde' : '',
+    inicio: $('inicio').value || (REPETIDA[fr] ? t.inicio || '' : ''), fecha: $('fecha').value };
   $('dialogo').close();
   llamar('guardarTarea', [d]);
 };
