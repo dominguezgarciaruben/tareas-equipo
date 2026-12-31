@@ -176,7 +176,7 @@ window.addEventListener('hashchange', function () { location.reload(); });
 
 <script>
 var CLAVE = new URLSearchParams(location.hash.slice(1)).get('k') || '';
-var datos = null, quien = '', editando = '', diaSel = '', mesSel = '', abierta = false, semSel = '';
+var datos = null, quien = '', editando = '', diaSel = '', mesSel = '', abierta = false, semSel = '', filtro = '';
 var $ = function (id) { return document.getElementById(id); };
 var MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 var DEL_DIA = [['video', 'Presentarse con vídeo + texto a…'], ['prellamada', 'Realizar prellamada y preguntas de filtro a…'],
@@ -389,6 +389,39 @@ function pintarExtras(lista, tareas, persona) {
   lista.appendChild(formularioExtra(persona));
 }
 
+/* ---------- Pendientes y hechas ---------- */
+
+/** Lo que toca ahora (periodo actual de las fijas, extras y días de esta semana), con su estado. */
+function actuales(tareas) {
+  var nombres = { diaria: 'Diaria', semanal: 'Semanal', mensual: 'Mensual', extra: 'Extra' };
+  var lista = [];
+  tareas.forEach(function (t) {
+    var p = '', linea, el_ = t.hechaEl;
+    if (REPETIDA[t.frecuencia]) {
+      p = periodoDe(t, datos.hoy);
+      linea = nombres[t.frecuencia] + (t.tipo === 'finde' ? ' · fin de semana' : '') + ' · ' + (t.frecuencia === 'diaria' ? 'hoy' : rango(t, p));
+      var h = datos.hechos.filter(function (x) { return x.id === t.id && x.periodo === p; })[0];
+      el_ = h && h.el;
+    } else if (t.frecuencia === 'extra') {
+      if (semanaExtra(t) !== lunes(datos.hoy)) return;
+      linea = 'Extra · semana ' + semanaTexto(semanaExtra(t));
+    } else {
+      if (!t.fecha || lunes(t.fecha) !== lunes(datos.hoy)) return;
+      linea = nombreTarea(t).slice(0, -t.titulo.length).trim() || 'Tarea del día';
+      linea += ' · día ' + corta(t.fecha);
+    }
+    var hecha = estaHecha(t, p);
+    lista.push({ t: t, hecha: hecha, linea: linea + (hecha && el_ ? ' · Hecha el ' + corta(el_) : '') });
+  });
+  return lista;
+}
+
+function pintarFiltrada(lista, tareas) {
+  var suyas = actuales(tareas).filter(function (a) { return a.hecha === (filtro === 'hechas'); });
+  suyas.forEach(function (a) { lista.appendChild(tarjeta(a.t, a.linea)); });
+  if (!suyas.length) lista.appendChild(el('div', 'resumenSemana', filtro === 'hechas' ? 'Todavía no hay ninguna tarea marcada como hecha.' : 'No queda nada pendiente.'));
+}
+
 /* ---------- Historial por semanas (solo lectura) ---------- */
 
 function registro(titulo, estado, clase, nota) {
@@ -427,7 +460,7 @@ function pintarHistorial(lista, tareas) {
     return vence < datos.hoy ? ['✗', 'no', 'No se realizó'] : ['○', '', 'Pendiente'];
   }
   function marcaDe(t, p) { return datos.hechos.filter(function (h) { return h.id === t.id && h.periodo === p; })[0]; }
-  function empezada(t, p) { return p >= periodoDe(t, t.inicio || t.creadaEl) && p <= periodoDe(t, datos.hoy); }
+  function empezada(t, p) { return !!marcaDe(t, p) || (p >= periodoDe(t, t.inicio || t.creadaEl) && p <= periodoDe(t, datos.hoy)); }
   function seccion(nombre, filas) {
     if (!filas.length) return;
     lista.appendChild(el('h2', '', nombre));
@@ -602,9 +635,13 @@ var anterior = {};
 function pintarNivel(persona) {
   var suyas = {};
   var hechas = datos.tareas.filter(function (t) {
-    if (t.para === persona) suyas[t.id] = true;
+    if (t.para === persona) suyas[t.id] = t;
     return t.para === persona && !REPETIDA[t.frecuencia] && t.estado === 'hecha';
-  }).length + datos.hechos.filter(function (h) { return suyas[h.id]; }).length;
+  }).length + datos.hechos.filter(function (h) {
+    // Solo marcas con un periodo válido: las demás no se ven en ninguna tarea.
+    var t = suyas[h.id];
+    return t && h.periodo.length === (t.frecuencia === 'mensual' ? 7 : 10);
+  }).length;
   var n = nivelDe(hechas), max = n === NIVELES.length - 1;
   var avance = max ? 1 : (hechas - NIVELES[n][1]) / (NIVELES[n + 1][1] - NIVELES[n][1]);
 
@@ -669,7 +706,18 @@ function pintar() {
     modos.appendChild(b);
   });
   lista.appendChild(modos);
-  if (semSel) pintarHistorial(lista, tareas);
+  if (semSel) { pintarHistorial(lista, tareas); return; }
+
+  var todas = actuales(tareas), hechas = todas.filter(function (a) { return a.hecha; }).length;
+  var filtros = el('div', 'fila');
+  [['', 'Todas'], ['pend', 'Pendientes (' + (todas.length - hechas) + ')'], ['hechas', 'Hechas (' + hechas + ')']].forEach(function (f) {
+    var b = el('button', 'chip' + (filtro === f[0] ? ' on' : ''), f[1]);
+    b.onclick = function () { filtro = f[0]; pintar(); };
+    filtros.appendChild(b);
+  });
+  lista.appendChild(filtros);
+
+  if (filtro) pintarFiltrada(lista, tareas);
   else if (ficha.rol === 'ventas') pintarCalendario(lista, tareas, persona);
   else pintarSecciones(lista, tareas, persona);
 }
